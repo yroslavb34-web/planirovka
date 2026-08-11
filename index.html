@@ -209,6 +209,13 @@
   .fld::placeholder{color:var(--muted)}
   .big-fld{font-size:18px;font-weight:500;padding:16px;border-radius:18px}
   .duo{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tfield{display:block}
+  .tfield span{display:block;font-size:11.5px;font-weight:600;letter-spacing:.06em;color:var(--muted);
+    text-transform:uppercase;margin:0 0 6px 4px}
+  .item.now::before{background:var(--sunny)}
+  .tag.now{background:var(--sunny);border-color:transparent;color:var(--ruby)}
+  .item.now .tm{color:var(--ruby)}
+  .next.live .t{color:#fff;background:var(--sunny);color:var(--ruby);border-radius:8px;padding:2px 7px}
   .seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:var(--field);border:1px solid var(--stroke);border-radius:16px;padding:4px}
   .seg button{border:none;background:transparent;color:var(--muted);border-radius:12px;padding:11px 4px;font-size:13.5px;font-weight:600;
     transition:background .2s var(--spring),color .2s}
@@ -329,12 +336,23 @@
     </div>
 
     <h3>Время</h3>
-    <input class="fld" type="time" id="cTime">
+    <div class="duo">
+      <label class="tfield"><span>Начало</span><input class="fld" type="time" id="cTime"></label>
+      <label class="tfield"><span>Конец</span><input class="fld" type="time" id="cEnd"></label>
+    </div>
     <div class="qrow" id="cTimeQuick">
-      <button class="qb" data-t="09:00">Утро 9:00</button>
-      <button class="qb" data-t="13:00">День 13:00</button>
-      <button class="qb" data-t="19:00">Вечер 19:00</button>
+      <button class="qb" data-t="09:00">9:00</button>
+      <button class="qb" data-t="12:00">12:00</button>
+      <button class="qb" data-t="15:00">15:00</button>
+      <button class="qb" data-t="19:00">19:00</button>
       <button class="qb" data-t="">Без времени</button>
+    </div>
+    <div class="qrow" id="cDur">
+      <button class="qb" data-d="30">30 мин</button>
+      <button class="qb" data-d="60">1 час</button>
+      <button class="qb" data-d="120">2 часа</button>
+      <button class="qb" data-d="180">3 часа</button>
+      <button class="qb" data-d="0">Без конца</button>
     </div>
 
     <h3>Приоритет</h3>
@@ -491,7 +509,7 @@
     settings:{ lead:10, notif:false },
     view:"day", selDate:todayKey(), filterCat:"all"
   };
-  var draft={id:null,date:null,time:null,prio:2,cat:"",rpt:""};
+  var draft={id:null,date:null,time:null,end:null,prio:2,cat:"",rpt:""};
   var notified={};
 
   function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
@@ -504,21 +522,36 @@
     return state.tasks.filter(function(x){ return !x.done && x.date && x.date<t; });
   }
 
-  /* сколько минут осталось; null — если у задачи нет привязки ко времени сегодня */
+  /* минуты до начала задачи; null — если у задачи нет времени */
   function leftMin(t){
     if(!t.date||!t.time||t.done) return null;
     var days=Math.round((parseKey(t.date)-parseKey(todayKey()))/86400000);
     if(days<0) return -99999;
-    if(days>0) return days*1440 + toMin(t.time) - nowMin();
-    return toMin(t.time)-nowMin();
+    return days*1440 + toMin(t.time) - nowMin();
+  }
+  /* минуты до конца: если конца нет, считаем что задача длится момент */
+  function endLeft(t){
+    var s=leftMin(t);
+    if(s===null) return null;
+    if(s===-99999) return -99999;
+    if(!t.end) return s;
+    var d=toMin(t.end)-toMin(t.time);
+    if(d<=0) d=0;
+    return s+d;
   }
   function urgency(t){
-    var m=leftMin(t);
-    if(m===null) return null;
-    if(m<0) return {k:"late", txt:"просрочено"};
-    if(m<=state.settings.lead) return {k:"soon", txt:"через "+minText(m), pulse:true};
-    if(m<=60) return {k:"soon", txt:"через "+minText(m)};
+    var s=leftMin(t);
+    if(s===null) return null;
+    var e=endLeft(t);
+    if(e<0) return {k:"late", txt:"просрочено"};
+    if(s<=0) return {k:"now", txt:t.end?("идёт · ещё "+minText(e)):"пора", pulse:true};
+    if(s<=state.settings.lead) return {k:"soon", txt:"через "+minText(s), pulse:true};
+    if(s<=60) return {k:"soon", txt:"через "+minText(s)};
     return null;
+  }
+  function timeText(t){
+    if(!t.time) return "";
+    return t.end ? t.time+"–"+t.end : t.time;
   }
   function sortByTime(a,b){
     var at=a.time?toMin(a.time):1e9, bt=b.time?toMin(b.time):1e9;
@@ -544,7 +577,11 @@
 
   function nextTask(){
     var t=todayKey();
-    var cand=state.tasks.filter(function(x){ return !x.done && x.date===t && x.time && toMin(x.time)>=nowMin(); });
+    var cand=state.tasks.filter(function(x){
+      if(x.done||x.date!==t||!x.time) return false;
+      var e=endLeft(x);
+      return e!==null && e>=0;
+    });
     cand.sort(sortByTime);
     return cand[0]||null;
   }
@@ -567,9 +604,11 @@
 
     var n=nextTask(), box=document.getElementById("nextBox");
     if(n){
-      var m=leftMin(n), soon=m<=state.settings.lead;
-      box.innerHTML='<div class="next'+(soon?" soon":"")+'"><span class="t">'+esc(n.time)+'</span>'
-        +'<span class="n">'+esc(n.title)+'</span><span class="l">через '+esc(minText(Math.max(m,0)))+'</span></div>';
+      var u=urgency(n), live=u&&u.k==="now", m=leftMin(n);
+      var right = live ? (n.end?"ещё "+minText(Math.max(endLeft(n),0)):"пора") : "через "+minText(Math.max(m,0));
+      box.innerHTML='<div class="next'+(live?" live":(m<=state.settings.lead?" soon":""))+'">'
+        +'<span class="t">'+esc(timeText(n))+'</span>'
+        +'<span class="n">'+esc(n.title)+'</span><span class="l">'+esc(right)+'</span></div>';
     }else{
       var restToday=state.tasks.filter(function(x){ return !x.done && x.date===todayKey(); }).length;
       box.innerHTML=restToday
@@ -631,14 +670,14 @@
     if(t.done) cls+=" done"; else if(u) cls+=" "+u.k;
     var meta="";
     if(t.date && state.view!=="day") meta+='<span class="tag date">'+esc(humanDate(t.date))+'</span>';
-    if(u && !t.done) meta+='<span class="tag '+(u.k==="late"?"late":"soon")+(u.pulse?" pulse":"")+'">'+esc(u.txt)+'</span>';
+    if(u && !t.done) meta+='<span class="tag '+(u.k==="late"?"late":u.k==="now"?"now":"soon")+(u.pulse?" pulse":"")+'">'+esc(u.txt)+'</span>';
     if(t.cat) meta+='<span class="tag">'+esc(t.cat)+'</span>';
     if(t.rpt) meta+='<span class="tag rpt">↻ '+esc(RPT[t.rpt]||"")+'</span>';
     if(prio(t)===3&&!t.done) meta+='<span class="tag hot">Важно</span>';
     return '<li class="'+cls+'" data-id="'+t.id+'">'
       +'<button class="box'+(t.done?" on":"")+'" data-act="toggle" aria-label="Отметить выполненной">'+(t.done?"✓":"")+'</button>'
       +'<div class="body"><div class="row1">'
-      +(t.time?'<span class="tm">'+esc(t.time)+'</span>':"")
+      +(t.time?'<span class="tm">'+esc(timeText(t))+'</span>':"")
       +'<span class="ttl">'+esc(t.title)+'</span></div>'
       +(meta?'<div class="meta">'+meta+'</div>':'')+'</div></li>';
   }
@@ -727,9 +766,11 @@
     var lead=state.settings.lead;
     var dk=t.date.replace(/-/g,""), out=["BEGIN:VEVENT","UID:"+t.id+"@planner","DTSTAMP:"+stamp()];
     if(t.time){
-      var s=toMin(t.time), e=s+30;
+      var s=toMin(t.time), e=t.end?toMin(t.end):s+30;
+      if(e<=s) e=s+30;
+      if(e>1439) e=1439;
       out.push("DTSTART:"+dk+"T"+pad(Math.floor(s/60))+pad(s%60)+"00");
-      out.push("DTEND:"+dk+"T"+pad(Math.floor(e/60)%24)+pad(e%60)+"00");
+      out.push("DTEND:"+dk+"T"+pad(Math.floor(e/60))+pad(e%60)+"00");
       out.push("BEGIN:VALARM","TRIGGER:-PT"+lead+"M","ACTION:DISPLAY","DESCRIPTION:"+icsEsc(t.title),"END:VALARM");
     }else{
       out.push("DTSTART;VALUE=DATE:"+dk);
@@ -797,6 +838,7 @@
   function renderDraftUI(){
     document.getElementById("cDate").value=draft.date||"";
     document.getElementById("cTime").value=draft.time||"";
+    document.getElementById("cEnd").value=draft.end||"";
     var segs=document.querySelectorAll("#cPrio button");
     for(var i=0;i<segs.length;i++) segs[i].classList.toggle("on",parseInt(segs[i].getAttribute("data-p"),10)===draft.prio);
     var t=todayKey(), qs=document.querySelectorAll("#cQuick .qb");
@@ -813,6 +855,11 @@
       var v=ts[m].getAttribute("data-t");
       ts[m].classList.toggle("on", v===(draft.time||""));
     }
+    var dur = (draft.time&&draft.end) ? (toMin(draft.end)-toMin(draft.time)) : 0;
+    var ds=document.querySelectorAll("#cDur .qb");
+    for(var k=0;k<ds.length;k++){
+      ds[k].classList.toggle("on", parseInt(ds[k].getAttribute("data-d"),10)===dur);
+    }
     var rs=document.querySelectorAll("#cRpt .qb");
     for(var r=0;r<rs.length;r++) rs[r].classList.toggle("on", rs[r].getAttribute("data-r")===(draft.rpt||""));
     var html='<button class="qb'+(draft.cat===""?" on":"")+'" data-c="">Без категории</button>';
@@ -821,8 +868,8 @@
   }
   function openCompose(id){
     var t=id?byId(id):null;
-    draft=t?{id:t.id,date:t.date,time:t.time||null,prio:prio(t),cat:t.cat||"",rpt:t.rpt||""}
-           :{id:null,date:(state.view==="day"?state.selDate:todayKey()),time:null,prio:2,
+    draft=t?{id:t.id,date:t.date,time:t.time||null,end:t.end||null,prio:prio(t),cat:t.cat||"",rpt:t.rpt||""}
+           :{id:null,date:(state.view==="day"?state.selDate:todayKey()),time:null,end:null,prio:2,
              cat:(state.filterCat==="all"?"":state.filterCat),rpt:""};
     document.getElementById("composeTitle").textContent=t?"Задача":"Новая задача";
     document.getElementById("cTitle").value=t?t.title:"";
@@ -843,12 +890,18 @@
     if(!title){ document.getElementById("cTitle").focus(); return; }
     draft.date=document.getElementById("cDate").value||null;
     draft.time=document.getElementById("cTime").value||null;
+    draft.end=document.getElementById("cEnd").value||null;
+    if(!draft.time) draft.end=null;
+    if(draft.end&&draft.time&&toMin(draft.end)<=toMin(draft.time)){
+      draft.end=null; setStatus("Конец должен быть позже начала — оставил только время старта");
+    }
     if(!draft.date) draft.rpt="";
     if(draft.id){
       var t=byId(draft.id);
-      if(t){ t.title=title; t.date=draft.date; t.time=draft.time; t.prio=draft.prio; t.cat=draft.cat; t.rpt=draft.rpt; }
+      if(t){ t.title=title; t.date=draft.date; t.time=draft.time; t.end=draft.end;
+             t.prio=draft.prio; t.cat=draft.cat; t.rpt=draft.rpt; }
     }else{
-      state.tasks.push({id:uid(),title:title,date:draft.date,time:draft.time,cat:draft.cat,
+      state.tasks.push({id:uid(),title:title,date:draft.date,time:draft.time,end:draft.end,cat:draft.cat,
         prio:draft.prio,rpt:draft.rpt,done:false,created:Date.now(),doneAt:null});
     }
     if(draft.date){ state.selDate=draft.date; if(state.view==="done") state.view="day"; }
@@ -863,7 +916,38 @@
     if(ev.key==="Enter"){ ev.preventDefault(); commitCompose(); }
   });
   document.getElementById("cDate").addEventListener("change",function(ev){ draft.date=ev.target.value||null; renderDraftUI(); });
-  document.getElementById("cTime").addEventListener("change",function(ev){ draft.time=ev.target.value||null; renderDraftUI(); });
+  document.getElementById("cTime").addEventListener("change",function(ev){
+    var old=draft.time, dur=(old&&draft.end)?(toMin(draft.end)-toMin(old)):0;
+    draft.time=ev.target.value||null;
+    if(!draft.time) draft.end=null;
+    else if(dur>0){
+      var e=toMin(draft.time)+dur;
+      draft.end = e<1440 ? pad(Math.floor(e/60))+":"+pad(e%60) : null;
+    }
+    renderDraftUI();
+  });
+  document.getElementById("cEnd").addEventListener("change",function(ev){
+    draft.end=ev.target.value||null;
+    if(draft.end&&!draft.time){
+      var d=new Date(), m=Math.ceil((d.getHours()*60+d.getMinutes())/30)*30;
+      draft.time=pad(Math.floor(m/60)%24)+":"+pad(m%60);
+    }
+    renderDraftUI();
+  });
+  document.getElementById("cDur").addEventListener("click",function(ev){
+    var b=ev.target.closest("[data-d]"); if(!b) return;
+    var d=parseInt(b.getAttribute("data-d"),10);
+    if(!draft.time){
+      var n=new Date(), m=Math.ceil((n.getHours()*60+n.getMinutes())/30)*30;
+      draft.time=pad(Math.floor(m/60)%24)+":"+pad(m%60);
+    }
+    if(!d){ draft.end=null; }
+    else{
+      var e=toMin(draft.time)+d;
+      draft.end = e<1440 ? pad(Math.floor(e/60))+":"+pad(e%60) : "23:59";
+    }
+    renderDraftUI();
+  });
   document.getElementById("cQuick").addEventListener("click",function(ev){
     var b=ev.target.closest("[data-q]"); if(!b) return;
     var q=b.getAttribute("data-q"), t=todayKey();
@@ -872,7 +956,14 @@
   });
   document.getElementById("cTimeQuick").addEventListener("click",function(ev){
     var b=ev.target.closest("[data-t]"); if(!b) return;
-    draft.time=b.getAttribute("data-t")||null;
+    var v=b.getAttribute("data-t")||null;
+    var dur=(draft.time&&draft.end)?(toMin(draft.end)-toMin(draft.time)):0;
+    draft.time=v;
+    if(!v) draft.end=null;
+    else if(dur>0){
+      var e=toMin(v)+dur;
+      draft.end = e<1440 ? pad(Math.floor(e/60))+":"+pad(e%60) : null;
+    }
     renderDraftUI();
   });
   document.getElementById("cPrio").addEventListener("click",function(ev){
@@ -907,7 +998,7 @@
       t.done=!t.done; t.doneAt=t.done?Date.now():null;
       if(t.done&&t.rpt&&t.date){
         var nd=nextDate(t.date,t.rpt);
-        if(nd) state.tasks.push({id:uid(),title:t.title,date:nd,time:t.time,cat:t.cat,prio:t.prio,
+        if(nd) state.tasks.push({id:uid(),title:t.title,date:nd,time:t.time,end:t.end||null,cat:t.cat,prio:t.prio,
           rpt:t.rpt,done:false,created:Date.now(),doneAt:null});
       }
       scheduleSave(); render();
@@ -1108,7 +1199,7 @@
   function normalize(t){
     return {
       id:t.id||uid(), title:String(t.title||"Без названия"),
-      date:t.date||null, time:t.time||null, cat:t.cat||"",
+      date:t.date||null, time:t.time||null, end:t.end||null, cat:t.cat||"",
       prio:parseInt(t.prio,10)||2, rpt:t.rpt||"",
       done:!!t.done, created:t.created||Date.now(), doneAt:t.doneAt||null
     };

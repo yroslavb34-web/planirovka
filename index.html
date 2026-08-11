@@ -188,15 +188,21 @@
     transition:transform .2s var(--spring),background .2s}
   .fab:active{transform:scale(.9);background:var(--ruby)}
 
-  .ovl{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;justify-content:center;
+  .ovl{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);z-index:60;
+    display:flex;align-items:flex-end;justify-content:center;
     background:rgba(15,17,22,.34);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
-    padding-bottom:var(--kb);animation:fade .2s ease-out}
+    animation:fade .2s ease-out}
   .ovl[hidden]{display:none}
   @keyframes fade{from{opacity:0}to{opacity:1}}
   .sheet{width:100%;max-width:640px;border-radius:30px 30px 0 0;background:var(--glass-strong);
     -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border-top:1px solid var(--edge);
-    padding:10px 16px calc(20px + env(safe-area-inset-bottom));max-height:88dvh;overflow:auto;-webkit-overflow-scrolling:touch;
+    padding:10px 16px calc(20px + env(safe-area-inset-bottom));max-height:100%;overflow:auto;-webkit-overflow-scrolling:touch;
     animation:rise .34s var(--spring)}
+  .sheet-head{
+    position:sticky;top:-10px;z-index:3;margin:0 -16px 0;padding:2px 16px 10px;
+    background:var(--glass-strong);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+  }
+  .sheet-head h2{margin:0 0 10px}
   @keyframes rise{from{transform:translateY(30px)}to{transform:none}}
   .sheet::before{content:"";display:block;width:38px;height:5px;border-radius:3px;background:var(--natural);margin:0 auto 14px;opacity:.8}
   .sheet h2{font-family:var(--display);font-weight:700;font-size:17px;margin:0 0 14px;letter-spacing:-.01em}
